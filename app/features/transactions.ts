@@ -2,6 +2,7 @@
 // transactions: deposit SOL for lootSOL, withdraw SOL, and activate the plan.
 import { useQueryClient } from '@tanstack/react-query'
 import {
+  ComputeBudgetProgram,
   Connection,
   PublicKey,
   TransactionInstruction,
@@ -9,6 +10,7 @@ import {
   VersionedTransaction,
 } from '@solana/web3.js'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
+import { Buffer } from 'buffer'
 import * as Haptics from 'expo-haptics'
 import { useCallback, useState } from 'react'
 import {
@@ -21,6 +23,7 @@ import {
   withdrawSolIx,
   mobilootErrorMessage,
 } from '@mobiloot/shared'
+import { api } from './api'
 import { useMobiloot } from './config'
 import { withForegroundRetry } from './foreground'
 import { describeWalletError, useSession } from './session'
@@ -37,32 +40,57 @@ export interface TxState {
 export function useTransactions() {
   const { connection, stakePool, mobilootProgram, config } = useMobiloot()
   const wallet = useMobileWallet()
-  const { address } = useSession()
+  const { address, token } = useSession()
   const queryClient = useQueryClient()
   const [state, setState] = useState<TxState>({ step: 'idle' })
 
   const run = useCallback(
-    async (kind: TxState['kind'], build: (owner: PublicKey) => Promise<TransactionInstruction[]>) => {
+    async (
+      kind: TxState['kind'],
+      build: (owner: PublicKey) => Promise<TransactionInstruction[]>,
+      /** The API co-signs and sends it (capped pool deposits). */
+      viaApi = false,
+    ) => {
       if (!address || state.step === 'preparing' || state.step === 'wallet' || state.step === 'confirming') return
       const owner = new PublicKey(address)
       setState({ step: 'preparing', kind })
       try {
         const ixs = await build(owner)
         const { context, value: blockhash } = await connection.getLatestBlockhashAndContext()
-        const tx = new VersionedTransaction(
-          new TransactionMessage({
-            payerKey: owner,
-            recentBlockhash: blockhash.blockhash,
-            instructions: ixs,
-          }).compileToV0Message(),
-        )
+        const compile = (instructions: TransactionInstruction[]) =>
+          new VersionedTransaction(
+            new TransactionMessage({
+              payerKey: owner,
+              recentBlockhash: blockhash.blockhash,
+              instructions,
+            }).compileToV0Message(),
+          )
+        let tx = compile(ixs)
         // Catch program errors before bothering the wallet.
         const sim = await connection.simulateTransaction(tx, { sigVerify: false })
         if (sim.value.err) throw Object.assign(new Error(JSON.stringify(sim.value.err)), { logs: sim.value.logs ?? [] })
+        if (config.cluster === 'mainnet-beta') {
+          // Size the compute limit to what it used and add a modest priority fee, so it
+          // lands promptly when mainnet is busy. The fee stays well under 0.0001 SOL.
+          const units = Math.ceil((sim.value.unitsConsumed ?? 200_000) * 1.2) + 1_000
+          tx = compile([
+            ComputeBudgetProgram.setComputeUnitLimit({ units }),
+            ComputeBudgetProgram.setComputeUnitPrice({ microLamports: await priorityFee(connection) }),
+            ...ixs,
+          ])
+        }
 
         setState({ step: 'wallet', kind })
         let signature: string
-        if (config.cluster !== 'mainnet-beta') {
+        if (viaApi) {
+          const signed = await wallet.signTransaction(tx)
+          const res = await api<{ signature: string }>('/v1/deposits', {
+            method: 'POST',
+            token,
+            body: { transaction: Buffer.from(signed.serialize()).toString('base64') },
+          })
+          signature = res.signature
+        } else if (config.cluster !== 'mainnet-beta') {
           // Wallets can't reach a laptop validator, and some (the Seeker's own) only send to
           // mainnet, so off mainnet the wallet just signs and we send it ourselves.
           const signed = await wallet.signTransaction(tx)
@@ -77,27 +105,28 @@ export function useTransactions() {
 
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
         setState({ step: 'done', kind, signature })
-        await Promise.all(['me', 'balance', 'pool'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })))
+        await Promise.all(['me', 'balance', 'pool', 'capacity'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })))
         return signature
       } catch (e: any) {
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
         setState({ step: 'error', kind, error: describeTxError(e) })
       }
     },
-    [address, state.step, connection, config.cluster, wallet, queryClient],
+    [address, token, state.step, connection, config.cluster, wallet, queryClient],
   )
 
   const deposit = useCallback(
     (lamports: bigint) =>
       run('deposit', async (owner) => {
         const pool = await fetchStakePool(connection, stakePool)
+        const depositAuthority = config.deposits ? new PublicKey(config.deposits.authority) : undefined
         return [
           ...(await refreshIxs(connection, pool)),
           createAssociatedTokenAccountIdempotent(owner, owner, pool.poolMint),
-          depositSolIx(pool, owner, lamports),
+          depositSolIx(pool, owner, lamports, { depositAuthority }),
         ]
-      }),
-    [run, connection, stakePool],
+      }, Boolean(config.deposits)),
+    [run, connection, stakePool, config.deposits],
   )
 
   const withdraw = useCallback(
@@ -130,6 +159,17 @@ export function useTransactions() {
 
   const reset = useCallback(() => setState({ step: 'idle' }), [])
   return { state, deposit, withdraw, activate, reset }
+}
+
+/** Median recent priority fee (micro-lamports per CU), clamped to a sane range. */
+async function priorityFee(connection: Connection): Promise<number> {
+  try {
+    const fees = (await connection.getRecentPrioritizationFees()).map((f) => f.prioritizationFee).sort((a, b) => a - b)
+    const median = fees.length ? fees[Math.floor(fees.length / 2)] : 0
+    return Math.min(Math.max(median, 10_000), 200_000)
+  } catch {
+    return 50_000
+  }
 }
 
 /**

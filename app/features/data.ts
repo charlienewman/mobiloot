@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { PublicKey } from '@solana/web3.js'
-import { api, ApiError, type Me, type PoolStats, type Usage } from './api'
+import { api, ApiError, type DepositCapacity, type Me, type PoolStats, type Usage } from './api'
 import { useMobiloot } from './config'
 import { gbp, usd } from './format'
 import { useSession } from './session'
@@ -39,6 +39,17 @@ export function useUsage(enabled: boolean) {
 
 export function usePool() {
   return useQuery({ queryKey: ['pool'], queryFn: () => api<PoolStats>('/v1/pool'), refetchInterval: 60_000 })
+}
+
+/** Room left under the pool cap, or null when the pool is uncapped. */
+export function useDepositCapacity() {
+  const { config } = useMobiloot()
+  return useQuery({
+    queryKey: ['capacity'],
+    enabled: Boolean(config.deposits),
+    queryFn: () => api<DepositCapacity>('/v1/deposits/capacity'),
+    refetchInterval: 30_000,
+  })
 }
 
 export function useSolBalance() {

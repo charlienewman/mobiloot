@@ -4,7 +4,16 @@
 // it found it.
 //
 //   CLUSTER=devnet API_URL=https://api-production-e094.up.railway.app npm -w ops run smoke
-import { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction, sendAndConfirmTransaction } from '@solana/web3.js'
+import {
+  Keypair,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+  TransactionInstruction,
+  TransactionMessage,
+  VersionedTransaction,
+  sendAndConfirmTransaction,
+} from '@solana/web3.js'
 import { Buffer } from 'buffer'
 import nacl from 'tweetnacl'
 import {
@@ -205,7 +214,35 @@ async function main() {
 
   // ---- Deposit and withdraw ----
   const before = await lootBalance(payer.publicKey, mint)
-  await send('deposit 0.01 SOL', [...(await refresh()), depositSolIx(state, payer.publicKey, 10_000_000n)])
+  if (config.depositAuthority) {
+    // Capped pool: deposits go through the API, which co-signs them under the cap.
+    const depositAuthority = new PublicKey(config.depositAuthority)
+    const direct = await expectTxError('deposit without the API (expect fail)', [...(await refresh()), depositSolIx(state, payer.publicKey, 10_000_000n)])
+    check('chain refuses a deposit without the API co-signature', direct !== null, direct ?? '')
+    const capacity = await call('GET', '/v1/deposits/capacity')
+    check('capacity reported', capacity.json.remainingLamports !== null, JSON.stringify(capacity.json))
+    const walletSigned = async (lamports: bigint) => {
+      const tx = new VersionedTransaction(
+        new TransactionMessage({
+          payerKey: payer.publicKey,
+          recentBlockhash: (await connection.getLatestBlockhash()).blockhash,
+          instructions: [...(await refresh()), depositSolIx(state, payer.publicKey, lamports, { depositAuthority })],
+        }).compileToV0Message(),
+      )
+      tx.sign([payer])
+      return b64(tx.serialize())
+    }
+    const tooBig = BigInt(capacity.json.remainingLamports) + 1n
+    const over = await call('POST', '/v1/deposits', { token, body: { transaction: await walletSigned(tooBig) } })
+    check('API refuses a deposit over the cap', over.status === 409, over.json.error)
+    const anon = await call('POST', '/v1/deposits', { body: { transaction: await walletSigned(10_000_000n) } })
+    check('API refuses an unsigned-in deposit', anon.status === 401)
+    const ok = await call('POST', '/v1/deposits', { token, body: { transaction: await walletSigned(10_000_000n) } })
+    check('API co-signs and sends a deposit under the cap', ok.status === 200, ok.json.signature ?? ok.json.error)
+    if (ok.json.signature) await connection.confirmTransaction(ok.json.signature, 'confirmed')
+  } else {
+    await send('deposit 0.01 SOL', [...(await refresh()), depositSolIx(state, payer.publicKey, 10_000_000n)])
+  }
   const afterDeposit = await lootBalance(payer.publicKey, mint)
   check('deposit mints lootSOL', afterDeposit > before, `+${afterDeposit - before}`)
   await send('withdraw what was deposited', [

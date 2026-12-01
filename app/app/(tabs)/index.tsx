@@ -105,7 +105,13 @@ export default function Home() {
           so anyone can try it. At today&apos;s yield, fully funding {config.plan.name} takes about{' '}
           {funding.fullStakeSol.toFixed(1)} SOL. Test SOL has no monetary value.
         </Notice>
-      ) : null}
+      ) : (
+        <Notice tone="warn">
+          Mainnet pilot: real SOL, a demo eSIM. The plan unlocks at {funding.minStakeSol} lootSOL while we pilot, and
+          the pool is capped. At today&apos;s yield, fully funding {config.plan.name} takes about{' '}
+          {funding.fullStakeSol.toFixed(1)} SOL. Withdraw any time.
+        </Notice>
+      )}
 
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>

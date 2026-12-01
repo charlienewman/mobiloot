@@ -40,7 +40,7 @@ export default function Welcome() {
         <Stack gap={space.xl}>
           <Row style={{ justifyContent: 'space-between' }}>
             <BrandMark size={56} />
-            {config.cluster !== 'mainnet-beta' ? <Chip label={`${config.cluster} demo`} tone="warn" /> : null}
+            <Chip label={config.cluster === 'mainnet-beta' ? 'Mainnet pilot' : `${config.cluster} demo`} tone="warn" />
           </Row>
           <Stack gap={space.sm}>
             <Text variant="hero">

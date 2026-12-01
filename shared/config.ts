@@ -11,4 +11,9 @@ export interface ClusterConfig {
   treasuryFeeAccount: string
   validatorVotes: string[]
   mobilootProgram?: string
+  /**
+   * Must co-sign every SOL deposit (the Mobiloot API holds it and enforces the pool
+   * cap). Unset means deposits are open, as on the test clusters.
+   */
+  depositAuthority?: string
 }

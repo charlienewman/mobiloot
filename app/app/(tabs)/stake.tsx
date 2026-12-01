@@ -5,7 +5,7 @@ import { TxSheet } from '@/components/tx-sheet'
 import { Button, Card, Divider, KeyValue, Notice, Row, Screen, Stack, Text } from '@/components/ui'
 import { colors, radius, space } from '@/constants/theme'
 import { useMobiloot } from '@/features/config'
-import { useFunding, useMe, usePool, useSolBalance } from '@/features/data'
+import { useDepositCapacity, useFunding, useMe, usePool, useSolBalance } from '@/features/data'
 import { pct, sol, usd } from '@/features/format'
 import { useTransactions } from '@/features/transactions'
 
@@ -21,6 +21,7 @@ export default function Stake() {
   const pool = usePool()
   const balance = useSolBalance()
   const tx = useTransactions()
+  const capacity = useDepositCapacity()
 
   const rate = pool.data?.exchangeRate ?? 1
   const heldTokens = Number(me.data?.holdings.poolTokens ?? 0)
@@ -33,6 +34,10 @@ export default function Stake() {
   const lamports = valid ? Math.round(parsed * 1e9) : 0
   const maxLamports = mode === 'stake' ? Math.max(0, walletLamports - FEE_BUFFER) : heldTokens
   const tooMuch = lamports > maxLamports
+  // Pilot pool cap (mainnet): how much more SOL the pool takes right now.
+  const capLamports = config.deposits ? Number(config.deposits.capLamports) : null
+  const roomLamports = capacity.data?.remainingLamports != null ? Number(capacity.data.remainingLamports) : null
+  const overCap = mode === 'stake' && roomLamports !== null && lamports > roomLamports
   const reserve = Number(pool.data?.reserveLamports ?? 0)
   const withdrawLamports = lamports * rate
   const reserveShort = mode === 'withdraw' && withdrawLamports > reserve - 2_282_880
@@ -128,9 +133,17 @@ export default function Stake() {
         </Notice>
       ) : null}
 
+      {mode === 'stake' && capLamports !== null && roomLamports !== null ? (
+        <Notice tone={overCap || roomLamports === 0 ? 'warn' : 'info'}>
+          {roomLamports === 0
+            ? `The pilot pool is full (${sol(capLamports, 0)} SOL cap). Withdrawals are unaffected. Check back soon.`
+            : `Pilot pool: room for ${sol(roomLamports)} more SOL. The pool is capped at ${sol(capLamports, 0)} SOL while Mobiloot is in its mainnet pilot.`}
+        </Notice>
+      ) : null}
+
       <Button
         title={mode === 'stake' ? 'Stake' : 'Withdraw'}
-        disabled={!valid || tooMuch || reserveShort}
+        disabled={!valid || tooMuch || reserveShort || overCap}
         onPress={submit}
         accessibilityHint="Opens your wallet to approve the transaction"
       />

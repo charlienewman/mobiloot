@@ -1,9 +1,12 @@
+import { Keypair, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
+import { fetchStakePool } from '@mobiloot/shared'
 import { buildApp } from './app'
-import { currentPeriod, fetchEntitlement, fetchHoldings, fetchMobilootConfig } from './chain'
+import { connection, currentPeriod, fetchEntitlement, fetchHoldings, fetchMobilootConfig, stakePoolAddress } from './chain'
 import { createCoverage } from './coverage'
+import { createDepositGuard } from './deposits'
 import { startCrank } from './crank'
 import { openDb } from './db'
-import { cluster, env } from './env'
+import { cluster, depositAuthoritySecretKey, env } from './env'
 import { createProviders } from './provider'
 import { poolStats, solPrice } from './stats'
 
@@ -11,6 +14,23 @@ const db = openDb(env.DB_PATH)
 const providers = createProviders(db)
 const providerByMode = (mode: string) =>
   providers.live?.mode === mode ? providers.live : providers.mock.mode === mode ? providers.mock : undefined
+const depositSecret = depositAuthoritySecretKey()
+let deposits
+if (depositSecret) {
+  const authority = Keypair.fromSecretKey(depositSecret)
+  if (authority.publicKey.toBase58() !== cluster.depositAuthority)
+    throw new Error(`DEPOSIT_AUTHORITY_JSON is ${authority.publicKey.toBase58()}, config wants ${cluster.depositAuthority}`)
+  deposits = createDepositGuard({
+    authority,
+    capLamports: BigInt(Math.round(env.POOL_CAP_SOL * LAMPORTS_PER_SOL)),
+    stakePool: stakePoolAddress,
+    stakePoolProgram: new PublicKey(cluster.stakePoolProgram),
+    poolLamports: async () => (await fetchStakePool(connection, stakePoolAddress)).totalLamports,
+    // Preflight stays on, so a failing deposit errors here and never counts against the cap.
+    sendRaw: (raw) => connection.sendRawTransaction(raw, { maxRetries: 5 }),
+  })
+}
+
 const app = buildApp({
   db,
   provider: providers.mock,
@@ -27,6 +47,7 @@ const app = buildApp({
   fetchEntitlement,
   fetchHoldings,
   poolStats,
+  deposits,
   solPrice,
 })
 

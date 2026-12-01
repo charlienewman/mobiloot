@@ -57,7 +57,17 @@ export default function HowItWorks() {
             treasury and the on-chain entitlement are all real transactions on {config.cluster}.
           </Text>
         </Card>
-      ) : null}
+      ) : (
+        <Card tone="raised">
+          <Text variant="heading">This is a mainnet pilot</Text>
+          <Text color={colors.textMuted}>
+            Staking, lootSOL, the rewards to the treasury and the on-chain entitlement are real Solana mainnet
+            transactions with real SOL. During the pilot the plan unlocks at a low stake, the eSIM is a demo line
+            (invited testers get a real one on Shaka&apos;s UK network), and the pool is capped while the program
+            awaits a full audit. You can withdraw your SOL at any time.
+          </Text>
+        </Card>
+      )}
     </Screen>
   )
 }

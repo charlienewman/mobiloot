@@ -7,7 +7,7 @@ import type { ClusterConfig } from '@mobiloot/shared'
 const ROOT = path.resolve(import.meta.dirname, '../..')
 
 const Env = z.object({
-  CLUSTER: z.enum(['localnet', 'devnet']).default('localnet'),
+  CLUSTER: z.enum(['localnet', 'devnet', 'mainnet-beta']).default('localnet'),
   PORT: z.coerce.number().default(8787),
   HOST: z.string().default('0.0.0.0'),
   /** Set when running behind a reverse proxy so rate limits see real client IPs. */
@@ -42,6 +42,13 @@ const Env = z.object({
   CRANK_KEYPAIR: z.string().optional(),
   /** The same keypair as a JSON byte array, for hosts that only take env vars (Railway). */
   CRANK_KEYPAIR_JSON: z.string().optional(),
+  /**
+   * The pool's SOL deposit authority as a JSON byte array. Required when the cluster
+   * config names a depositAuthority (mainnet): the API co-signs deposits under the cap.
+   */
+  DEPOSIT_AUTHORITY_JSON: z.string().optional(),
+  /** Most SOL the pool may hold before deposits are refused (pilot risk limit). */
+  POOL_CAP_SOL: z.coerce.number().positive().default(25),
   SOL_USD_FALLBACK: z.coerce.number().default(150),
   /** Dollars per pound, for valuing USD-priced SOL yield against the GBP plan price. */
   GBP_USD: z.coerce.number().positive().default(1.33),
@@ -68,4 +75,12 @@ export function crankSecretKey(): Uint8Array | undefined {
   const file = crankKeypairPath()
   if (!file || !fs.existsSync(file)) return undefined
   return Uint8Array.from(JSON.parse(fs.readFileSync(file, 'utf8')))
+}
+
+/** The deposit authority keypair's secret, checked against the cluster config. */
+export function depositAuthoritySecretKey(): Uint8Array | undefined {
+  if (!cluster.depositAuthority) return undefined
+  if (!env.DEPOSIT_AUTHORITY_JSON)
+    throw new Error(`config/${env.CLUSTER}.json names a depositAuthority; set DEPOSIT_AUTHORITY_JSON`)
+  return Uint8Array.from(JSON.parse(env.DEPOSIT_AUTHORITY_JSON))
 }

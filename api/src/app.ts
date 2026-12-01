@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { AuthError, createChallenge, revokeSession, sessionAddress, verifySignIn } from './auth'
 import { eraseAccount, isClosing, liveLines } from './account'
 import { createCoverage } from './coverage'
+import { DepositRejected, type DepositGuard } from './deposits'
 import type { Db, OrderRow } from './db'
 import { planByCode, PLANS } from './plans'
 import type { MobileProvider } from './provider'
@@ -43,6 +44,8 @@ export interface Deps {
   fetchEntitlement(owner: PublicKey, period: bigint): Promise<Entitlement | undefined>
   fetchHoldings(owner: PublicKey): Promise<{ poolTokens: bigint; stakeLamports: bigint }>
   poolStats(): Promise<PoolStats>
+  /** Set when the pool requires our co-signature on deposits (the mainnet pool cap). */
+  deposits?: DepositGuard
   solPrice(): Promise<{ usd: number; source: string }>
 }
 
@@ -78,7 +81,8 @@ export function buildApp(deps: Deps) {
       })
     if (err.statusCode === 429)
       return reply.code(429).send({ error: 'Too many requests, slow down', requestId: req.id })
-    if (err instanceof HttpError) return reply.code(err.status).send({ error: err.message, requestId: req.id })
+    if (err instanceof HttpError || err instanceof DepositRejected)
+      return reply.code(err.status).send({ error: err.message, requestId: req.id })
     req.log.error({ err: err.message }, 'unhandled error')
     return reply.code(500).send({ error: 'Something went wrong', requestId: req.id })
   })
@@ -122,14 +126,42 @@ export function buildApp(deps: Deps) {
           seconds: config.periodSeconds,
         },
         solUsd: await deps.solPrice(),
+        deposits: deps.deposits && {
+          authority: deps.deposits.authority.toBase58(),
+          capLamports: deps.deposits.capLamports.toString(),
+        },
       }
     })
 
     app.get('/v1/pool', async () => deps.poolStats())
 
+    /** How much SOL the pool can still take under its cap; null when uncapped. */
+    app.get('/v1/deposits/capacity', async () => ({
+      capLamports: deps.deposits?.capLamports.toString() ?? null,
+      remainingLamports: deps.deposits ? (await deps.deposits.remaining()).toString() : null,
+    }))
+
+    /**
+     * Co-signs and sends a wallet-signed lootSOL deposit, if it fits under the pool cap.
+     * Body: the transaction, base64.
+     */
+    app.post('/v1/deposits', strict, async (req) => {
+      const owner = requireWallet(req)
+      if (!deps.deposits) throw new HttpError(404, 'Deposits go straight to the pool on this network')
+      const { transaction } = z.object({ transaction: z.string().max(4000) }).parse(req.body)
+      const { signature, lamports } = await deps.deposits.submit(Buffer.from(transaction, 'base64'), owner)
+      req.log.info({ lamports: lamports.toString(), signature }, 'deposit co-signed')
+      return { signature }
+    })
+
     /** Fields for a Sign In With Solana request; the wallet formats and signs the message. */
     app.post('/v1/auth/challenge', strict, async () =>
-      createChallenge(db, deps.signInDomain, `solana:${deps.cluster.cluster}`),
+      // Sign In With Solana names mainnet "solana:mainnet", not the RPC name mainnet-beta.
+      createChallenge(
+        db,
+        deps.signInDomain,
+        `solana:${deps.cluster.cluster === 'mainnet-beta' ? 'mainnet' : deps.cluster.cluster}`,
+      ),
     )
 
     app.post('/v1/auth/verify', strict, async (req) => {

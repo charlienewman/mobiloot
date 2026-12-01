@@ -27,8 +27,16 @@ export enum Ix {
   CleanupRemovedValidatorEntries = 8,
   SetFee = 12,
   DepositSol = 14,
+  SetFundingAuthority = 15,
   WithdrawSol = 16,
   CreateTokenMetadata = 17,
+}
+
+/** Which deposit or withdrawal path a funding authority gates (SPL `FundingType`). */
+export enum FundingType {
+  StakeDeposit = 0,
+  SolDeposit = 1,
+  SolWithdraw = 2,
 }
 
 export interface Fee {
@@ -41,6 +49,8 @@ export interface StakePoolState {
   programId: PublicKey
   manager: PublicKey
   staker: PublicKey
+  /** Must sign stake-account deposits. The pool's withdraw authority PDA means "anyone". */
+  stakeDepositAuthority: PublicKey
   validatorList: PublicKey
   reserveStake: PublicKey
   poolMint: PublicKey
@@ -67,6 +77,7 @@ export interface ValidatorStakeInfo {
 const POOL = {
   manager: 1,
   staker: 33,
+  stakeDepositAuthority: 65,
   validatorList: 98,
   reserveStake: 130,
   poolMint: 162,
@@ -95,6 +106,7 @@ export function decodeStakePool(address: PublicKey, programId: PublicKey, data: 
     programId,
     manager: key(data, POOL.manager),
     staker: key(data, POOL.staker),
+    stakeDepositAuthority: key(data, POOL.stakeDepositAuthority),
     validatorList: key(data, POOL.validatorList),
     reserveStake: key(data, POOL.reserveStake),
     poolMint: key(data, POOL.poolMint),
@@ -209,8 +221,18 @@ const rw = (pubkey: PublicKey, isSigner = false) => ({ pubkey, isSigner, isWrita
 // ---------------------------------------------------------------------------
 // User instructions
 
-export function depositSolIx(pool: StakePoolState, from: PublicKey, lamports: bigint, destination?: PublicKey) {
-  const dest = destination ?? associatedTokenAddress(from, pool.poolMint)
+/**
+ * Deposits SOL for pool tokens. When the pool has a SOL deposit authority (mainnet: the
+ * Mobiloot API, which enforces the pool cap), pass it as `depositAuthority`; it must also
+ * sign the transaction.
+ */
+export function depositSolIx(
+  pool: StakePoolState,
+  from: PublicKey,
+  lamports: bigint,
+  opts: { destination?: PublicKey; depositAuthority?: PublicKey } = {},
+) {
+  const dest = opts.destination ?? associatedTokenAddress(from, pool.poolMint)
   return new TransactionInstruction({
     programId: pool.programId,
     keys: [
@@ -224,6 +246,7 @@ export function depositSolIx(pool: StakePoolState, from: PublicKey, lamports: bi
       rw(pool.poolMint),
       ro(SystemProgram.programId),
       ro(pool.tokenProgramId),
+      ...(opts.depositAuthority ? [ro(opts.depositAuthority, true)] : []),
     ],
     data: Buffer.concat([Buffer.from([Ix.DepositSol]), u64(lamports)]),
   })
@@ -305,6 +328,20 @@ export function updateIxs(pool: StakePoolState, validators: ValidatorStakeInfo[]
 
 // ---------------------------------------------------------------------------
 // Manager / staker instructions (used by ops scripts only)
+
+/** Sets (or, with no `authority`, clears) who must sign deposits or withdrawals. Manager only. */
+export function setFundingAuthorityIx(
+  pool: StakePoolState,
+  manager: PublicKey,
+  type: FundingType,
+  authority?: PublicKey,
+) {
+  return new TransactionInstruction({
+    programId: pool.programId,
+    keys: [rw(pool.address), ro(manager, true), ...(authority ? [ro(authority)] : [])],
+    data: Buffer.from([Ix.SetFundingAuthority, type]),
+  })
+}
 
 export function initializeIx(args: {
   programId: PublicKey

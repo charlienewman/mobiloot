@@ -21,6 +21,9 @@ import {
   fetchValidatorList,
   increaseValidatorStakeIx,
   initializeIx,
+  refreshIxs,
+  FundingType,
+  setFundingAuthorityIx,
   validatorListSize,
   withdrawAuthority,
   type ClusterConfig,
@@ -40,6 +43,10 @@ const mintKp = namedKeypair('mint')
 const reserveKp = namedKeypair('reserve')
 const listKp = namedKeypair('validator-list')
 const pool = poolKp.publicKey
+// LOCK_DEPOSITS=1 (default on mainnet): every deposit then needs the deposit authority's
+// signature, which the API holds to enforce the pool cap. Withdrawals stay open.
+const LOCK_DEPOSITS = (process.env.LOCK_DEPOSITS ?? (CLUSTER === 'mainnet-beta' ? '1' : '0')) === '1'
+const depositAuthority = LOCK_DEPOSITS ? namedKeypair('deposit-authority') : undefined
 const auth = withdrawAuthority(PROGRAM_ID, pool)
 
 async function votes(): Promise<PublicKey[]> {
@@ -162,10 +169,23 @@ async function attachValidators() {
   }
 
   // Seed the reserve. Adding a validator moves the stake minimum (1 SOL + rent) out of it.
-  await send(`deposit ${SEED_SOL} SOL seed liquidity`, [
-    createAssociatedTokenAccountIdempotent(payer.publicKey, payer.publicKey, state.poolMint),
-    depositSolIx(state, payer.publicKey, BigInt(Math.round(SEED_SOL * LAMPORTS_PER_SOL))),
-  ])
+  // A re-run in a later epoch must update the pool before it accepts deposits.
+  for (const ix of await refreshIxs(connection, state)) await send('update pool', [ix])
+  state = await fetchStakePool(connection, pool)
+  // On a re-run after locking, the seed deposit needs the deposit authority too.
+  const locked = readSolDepositAuthority((await connection.getAccountInfo(pool))!.data)
+  const lockSigner = locked && depositAuthority?.publicKey.equals(locked) ? depositAuthority : undefined
+  if (locked && !lockSigner) throw new Error(`deposits are locked to ${locked.toBase58()}, which is not our key`)
+  await send(
+    `deposit ${SEED_SOL} SOL seed liquidity`,
+    [
+      createAssociatedTokenAccountIdempotent(payer.publicKey, payer.publicKey, state.poolMint),
+      depositSolIx(state, payer.publicKey, BigInt(Math.round(SEED_SOL * LAMPORTS_PER_SOL)), {
+        depositAuthority: lockSigner?.publicKey,
+      }),
+    ],
+    lockSigner ? [lockSigner] : [],
+  )
   for (const vote of missing) {
     await send(`add validator ${vote.toBase58()}`, [addValidatorIx(state, vote)], [treasury])
   }
@@ -194,11 +214,47 @@ async function attachValidators() {
   }
 }
 
+/** Byte offset of `sol_deposit_authority` (Option<Pubkey>) in a stake pool account. */
+function solDepositAuthorityOffset(data: Buffer): number {
+  // epoch_fee ends at 346; then variable-length fields up to sol_deposit_authority.
+  let o = 346
+  const futureFee = () => (o += data[o] === 0 ? 1 : 17) // FutureEpoch<Fee>: tag + optional 16-byte Fee
+  const optionKey = () => (o += data[o] === 0 ? 1 : 33)
+  futureFee() // next_epoch_fee
+  optionKey() // preferred_deposit_validator_vote_address
+  optionKey() // preferred_withdraw_validator_vote_address
+  o += 16 // stake_deposit_fee
+  o += 16 // stake_withdrawal_fee
+  futureFee() // next_stake_withdrawal_fee
+  o += 1 // stake_referral_fee
+  return o
+}
+
+export function readSolDepositAuthority(data: Buffer): PublicKey | null {
+  const o = solDepositAuthorityOffset(data)
+  return data[o] === 0 ? null : new PublicKey(data.subarray(o + 1, o + 33))
+}
+
+async function lockDeposits() {
+  if (!depositAuthority) return
+  const state = await fetchStakePool(connection, pool)
+  const info = (await connection.getAccountInfo(pool))!
+  const solAuth = readSolDepositAuthority(info.data)
+  const ixs = []
+  if (!solAuth?.equals(depositAuthority.publicKey))
+    ixs.push(setFundingAuthorityIx(state, treasury.publicKey, FundingType.SolDeposit, depositAuthority.publicKey))
+  if (!state.stakeDepositAuthority.equals(depositAuthority.publicKey))
+    ixs.push(setFundingAuthorityIx(state, treasury.publicKey, FundingType.StakeDeposit, depositAuthority.publicKey))
+  if (ixs.length === 0) console.log(`• deposits already locked to ${depositAuthority.publicKey.toBase58()}`)
+  else await send(`lock deposits to ${depositAuthority.publicKey.toBase58()}`, ixs, [treasury])
+}
+
 async function main() {
   console.log(`cluster=${CLUSTER} rpc=${RPC_URL} program=${PROGRAM_ID.toBase58()}`)
   console.log(`payer=${payer.publicKey.toBase58()} balance=${sol(await connection.getBalance(payer.publicKey))} SOL`)
   await createPool()
   await attachValidators()
+  await lockDeposits()
   const state = await fetchStakePool(connection, pool)
   const list = await fetchValidatorList(connection, state)
   const config: ClusterConfig = {
@@ -212,6 +268,7 @@ async function main() {
     treasury: treasury.publicKey.toBase58(),
     treasuryFeeAccount: state.managerFeeAccount.toBase58(),
     validatorVotes: list.map((v) => v.voteAccount.toBase58()),
+    ...(depositAuthority ? { depositAuthority: depositAuthority.publicKey.toBase58() } : {}),
   }
   saveConfig(config)
   console.log(JSON.stringify(config, null, 2))

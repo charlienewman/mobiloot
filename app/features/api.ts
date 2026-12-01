@@ -63,6 +63,13 @@ export interface MobilootConfigResponse {
   period: { id: string; start: number; end: number; seconds: number }
   solUsd: { usd: number; source: string }
   gbpUsd?: number
+  /** Present when deposits need the API's co-signature (the mainnet pool cap). */
+  deposits?: { authority: string; capLamports: string }
+}
+
+export interface DepositCapacity {
+  capLamports: string | null
+  remainingLamports: string | null
 }
 
 export interface PoolStats {

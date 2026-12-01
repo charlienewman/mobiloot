@@ -13,7 +13,7 @@ export function Header() {
   const { config } = useMobiloot()
   // Which provider serves *this* wallet; the server default is the mock for everyone else.
   const live = useMe().data?.liveEsim ?? config.providerMode !== 'mock'
-  const network = config.cluster === 'mainnet-beta' ? null : config.cluster === 'devnet' ? 'Devnet' : 'Localnet'
+  const network = config.cluster === 'mainnet-beta' ? 'Pilot' : config.cluster === 'devnet' ? 'Devnet' : 'Localnet'
   return (
     <View
       style={{
@@ -29,7 +29,7 @@ export function Header() {
       <Wordmark size={20} />
       <View style={{ flexDirection: 'row', gap: 6 }}>
         {network ? <Chip label={network} tone="warn" /> : null}
-        <Chip label={live ? 'Live eSIM' : 'Mock eSIM'} tone={live ? 'lime' : 'info'} />
+        <Chip label={live ? 'Live eSIM' : 'Demo eSIM'} tone={live ? 'lime' : 'info'} />
       </View>
     </View>
   )
