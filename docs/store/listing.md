@@ -1,4 +1,4 @@
-# Solana dApp Store listing: Mobiloot 0.3.0 (mainnet pilot)
+# Solana dApp Store listing: Mobiloot 0.3.2 (mainnet pilot)
 
 Copy and assets for the publisher portal (publish.solanamobile.com). Limits in brackets.
 
@@ -7,15 +7,15 @@ Copy and assets for the publisher portal (publish.solanamobile.com). Limits in b
 | App name (≤25) | Mobiloot |
 | Short description (≤50) | Staking rewards pay your phone bill. |
 | Package | `com.mobiloot.app` |
-| Version | 0.3.0 (versionCode 5) |
-| APK | `../../dist/mobiloot-0.3.0.apk` (git-ignored) |
+| Version | 0.3.2 (versionCode 7) |
+| APK | `../../dist/mobiloot-0.3.2.apk` (git-ignored; sha256 134df599…, cert 636b94c3…) |
 | Website | https://mobiloot.com |
 | Privacy policy | https://mobiloot.com/privacy/ |
 | Terms | https://mobiloot.com/terms/ |
 | Support and contact email | support@mobiloot.com |
 | Icon (512×512, no transparency) | `icon-512.png` |
 | Banner (1200×600) | `banner-1200x600.png` |
-| Screenshots (4–8, all one 9:16 size, 1080 px+) | `screenshots-9x16/` (1502×2670, padded) or `screenshots/` (1200×2670, Seeker native); captured from 0.2.1 on a Seeker |
+| Screenshots (4–8, all one 9:16 size, 1080 px+) | `screenshots-9x16/` (1502×2670, padded) or `screenshots/` (1200×2670, Seeker native); captured on mainnet from 0.3.0–0.3.2 on a Seeker, 1 Dec 2026 |
 
 ## Long description
 
