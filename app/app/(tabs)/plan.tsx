@@ -139,7 +139,7 @@ function Provisioning({ entitlementAddress, order }: { entitlementAddress?: stri
       // Before the order exists, this wallet's provider decides; the server default is the mock.
       label:
         (order?.providerMode ?? (me.data?.liveEsim ? 'shaka_live' : config.providerMode)) === 'mock'
-          ? 'eSIM ordered (mock provider)'
+          ? 'Demo eSIM ordered'
           : 'eSIM ordered',
       done: ordered,
       active: provision.isPending,
@@ -203,7 +203,7 @@ function Provisioning({ entitlementAddress, order }: { entitlementAddress?: stri
 function EsimReady({ order }: { order: EsimOrder }) {
   const { config } = useMobiloot()
   const { token, address } = useSession()
-  const usage = useUsage(!order.suspended)
+  const usage = useUsage(!order.suspended && order.providerMode !== 'mock')
   const [revealed, setRevealed] = useState<RevealedEsim | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
   const pop = useRef(new Animated.Value(0.9)).current
@@ -249,7 +249,7 @@ function EsimReady({ order }: { order: EsimOrder }) {
               {config.plan.name}
             </Text>
             <Text variant="label" color={colors.limeInk}>
-              {live ? 'eSIM' : 'Mock eSIM'}
+              {live ? 'eSIM' : 'Demo eSIM'}
             </Text>
           </Row>
           <View style={styles.chip} />
@@ -316,7 +316,7 @@ function EsimReady({ order }: { order: EsimOrder }) {
         {!live ? (
           <>
             <Notice tone="info">
-              Preview: this is a demo eSIM. Its code points to a test server and will not install a live line.
+              This is a demo eSIM. Its code points to a test server and will not install a live line.
               Real UK lines are in a pilot for invited wallets.
             </Notice>
             <Button
@@ -375,6 +375,11 @@ function EsimReady({ order }: { order: EsimOrder }) {
         <Text variant="heading">This period</Text>
         {order.suspended ? (
           <Text color={colors.textMuted}>Usage is paused while the line is suspended.</Text>
+        ) : order.providerMode === 'mock' ? (
+          <Stack gap={space.md}>
+            <Text color={colors.textMuted}>A demo eSIM does not connect to a network, so there is no usage to show.</Text>
+            <KeyValue label="Renews" value={`in ${daysUntil(config.period.end)} days, if your stake still covers it`} />
+          </Stack>
         ) : usage.data ? (
           <Stack gap={space.md}>
             <Stack gap={6}>

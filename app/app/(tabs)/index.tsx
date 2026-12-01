@@ -36,7 +36,9 @@ export default function Home() {
   const active = Boolean(me.data?.entitlement || me.data?.testGrant)
   const esimReady = me.data?.esim?.status === 'ready'
   const suspended = Boolean(me.data?.esim?.suspended)
-  const usage = useUsage(esimReady)
+  // A demo eSIM never connects, so it has no real usage to show.
+  const demoEsim = me.data?.esim?.providerMode === 'mock'
+  const usage = useUsage(esimReady && !demoEsim)
   const renewsIn = daysUntil(config.period.end)
 
   return (
@@ -96,6 +98,7 @@ export default function Home() {
         stakeLamports={stakeLamports}
         renewsIn={renewsIn}
         usage={usage.data}
+        demoEsim={demoEsim}
         onGo={(tab) => router.push(tab)}
       />
 
@@ -156,6 +159,7 @@ function PlanCard(props: {
   stakeLamports: number
   renewsIn: number
   usage?: { dataUsedMb: number; dataTotalMb: number | null; minutesUsed: number; textsUsed: number }
+  demoEsim?: boolean
   onGo: (tab: '/(tabs)/plan' | '/(tabs)/stake') => void
 }) {
   const { config } = useMobiloot()
@@ -207,6 +211,10 @@ function PlanCard(props: {
               {u.minutesUsed} min · {u.textsUsed} texts this period
             </Text>
           </Stack>
+        ) : props.demoEsim ? (
+          <Text variant="small" color={colors.textMuted}>
+            Demo eSIM · it does not connect to a network, so there is no usage to show.
+          </Text>
         ) : null}
         <Button title="Manage eSIM" kind="secondary" onPress={() => props.onGo('/(tabs)/plan')} />
       </Card>
