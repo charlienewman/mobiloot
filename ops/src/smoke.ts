@@ -134,7 +134,10 @@ async function main() {
   check('forged signature → 401', (await call('POST', '/v1/auth/verify', { body: forged })).status === 401)
   const wrongDomain = await signedChallenge(stranger, { domain: 'evil.example' })
   check('wrong domain → 401', (await call('POST', '/v1/auth/verify', { body: wrongDomain })).status === 401)
-  const wrongChain = await signedChallenge(stranger, { chainId: 'solana:mainnet' })
+  // Any chain other than the one the API issued (mainnet issues solana:mainnet).
+  const wrongChain = await signedChallenge(stranger, {
+    chainId: CLUSTER === 'mainnet-beta' ? 'solana:devnet' : 'solana:mainnet',
+  })
   check('wrong chain → 401', (await call('POST', '/v1/auth/verify', { body: wrongChain })).status === 401)
   const good = await signedChallenge(stranger)
   const first = await call('POST', '/v1/auth/verify', { body: good })
