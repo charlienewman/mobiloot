@@ -1,0 +1,16 @@
+{
+  "cluster": "mainnet-beta",
+  "rpcUrl": "https://api.mainnet-beta.solana.com",
+  "stakePoolProgram": "SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY",
+  "stakePool": "3maN3xwDpEpWpCmCsZFX4MEMArz9tFCp4wXYVSSAUfj9",
+  "poolMint": "4bpZbec4R4HLq4v73joBM2WviMngTAm2SkGEP4GLGH62",
+  "reserveStake": "BH23t7qmCBjoMnqutYADnw5XfRvx9T4P5XP97uPMdSA6",
+  "validatorList": "9wE2CkM4Vatp5yy6WuTGkhAPYuk6XVHbcnLn87sHmdtG",
+  "treasury": "FK9z8etG1HPqYycfhzuve6Nik7Ncb3oPKUCs6tSe3J3d",
+  "treasuryFeeAccount": "77duL91oNMDdjAkJmK8YpEz6a2aDAEg9RqnJdjDU3Ryk",
+  "validatorVotes": [
+    "8Pep3GmYiijRALqrMKpez92cxvF4YPTzoZg83uXh14pW"
+  ],
+  "depositAuthority": "2rWJYn7tUT4NaoohhirSP3zhip4iHswWeG7rSfdJuZ5z",
+  "mobilootProgram": "ALt9aMm6fdhbtdRq9ftbdyQGKkFjoimGfRHNEMtHiWcp"
+}

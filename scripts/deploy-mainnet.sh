@@ -37,9 +37,10 @@ echo "deployer $(solana address -k "$DEPLOYER")  balance $(solana balance -u "$R
 echo "crank    $(solana address -k "$KEYS/crank.json")  (send it ~0.05 SOL for pool update fees)"
 echo "program  $PROGRAM_ID"
 
-# 0. Enough SOL? Program rent plus an equal-sized buffer during upload, the seed, and slack.
+# 0. Enough SOL? Program rent, an equal-sized upload buffer (refunded), the seed, and slack.
 SO_BYTES=$(stat -c %s "$SO")
-NEED=$(python3 -c "print(round((($SO_BYTES+128)*6960*2 + 45*6960*2)/1e9 + $SEED_SOL + 0.1, 3))")
+# The upload buffer is refunded before the pool is seeded, so the peak is the larger of the two.
+NEED=$(python3 -c "r=($SO_BYTES+128+45)*6960/1e9; print(round(max(2*r, r + $SEED_SOL + 0.05) + 0.1, 3))")
 HAVE=$(solana balance -u "$RPC_URL" -k "$DEPLOYER" | awk '{print $1}')
 if ! solana program show -u "$RPC_URL" "$PROGRAM_ID" >/dev/null 2>&1 && python3 -c "import sys; sys.exit(0 if $HAVE < $NEED else 1)"; then
   echo "Deployer has $HAVE SOL; needs about $NEED SOL for the first run. Fund it and re-run." >&2
