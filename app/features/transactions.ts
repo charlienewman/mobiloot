@@ -177,12 +177,14 @@ async function priorityFee(connection: Connection): Promise<number> {
  * unreliable on mobile networks and unavailable through adb port forwarding.
  */
 async function confirmByPolling(connection: Connection, signature: string, lastValidBlockHeight: number) {
+  // The first poll often runs while a full-screen wallet still has us in the background
+  // (see foreground.ts), so every read here waits for the foreground and retries.
   for (;;) {
-    const { value } = await connection.getSignatureStatuses([signature])
+    const { value } = await withForegroundRetry(() => connection.getSignatureStatuses([signature]))
     const status = value[0]
     if (status?.err) throw new Error(JSON.stringify(status.err))
     if (status?.confirmationStatus === 'confirmed' || status?.confirmationStatus === 'finalized') return
-    if ((await connection.getBlockHeight('confirmed')) > lastValidBlockHeight) {
+    if ((await withForegroundRetry(() => connection.getBlockHeight('confirmed'))) > lastValidBlockHeight) {
       throw new Error('Transaction expired: blockhash expired before confirmation')
     }
     await new Promise((r) => setTimeout(r, 800))
