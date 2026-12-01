@@ -1,4 +1,4 @@
-import { Connection, PublicKey } from '@solana/web3.js'
+import { Connection, PublicKey, SYSVAR_CLOCK_PUBKEY } from '@solana/web3.js'
 import { Buffer } from 'buffer'
 import {
   configAddress,
@@ -24,10 +24,23 @@ export async function fetchMobilootConfig(): Promise<MobilootConfig> {
 }
 
 export async function currentPeriod(config: MobilootConfig): Promise<bigint> {
-  // Use the cluster clock, which is what the program checks against.
-  const slot = await connection.getSlot()
-  const time = (await connection.getBlockTime(slot)) ?? Math.floor(Date.now() / 1000)
-  return periodAt(config, time)
+  return periodAt(config, await clusterTime())
+}
+
+/**
+ * The cluster's unix time from the Clock sysvar, which is exactly what the program reads.
+ * (getBlockTime on the newest slot fails on mainnet whenever that block is skipped or not
+ * yet available.) Falls back to local time, which is within seconds of it.
+ */
+export async function clusterTime(): Promise<number> {
+  try {
+    const info = await connection.getAccountInfo(SYSVAR_CLOCK_PUBKEY)
+    // Clock: slot u64, epoch_start_timestamp i64, epoch u64, leader_schedule_epoch u64, unix_timestamp i64
+    if (info && info.data.length >= 40) return Number(Buffer.from(info.data).readBigInt64LE(32))
+  } catch {
+    // fall through
+  }
+  return Math.floor(Date.now() / 1000)
 }
 
 export async function fetchEntitlement(owner: PublicKey, period: bigint): Promise<Entitlement | undefined> {
