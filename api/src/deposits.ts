@@ -7,6 +7,12 @@ import { ASSOCIATED_TOKEN_PROGRAM_ID, Ix } from '@mobiloot/shared'
 import nacl from 'tweetnacl'
 
 const COMPUTE_BUDGET_PROGRAM_ID = new PublicKey('ComputeBudget111111111111111111111111111111')
+/**
+ * Lighthouse: an assertion-only program that Phantom (and other wallets) add to mainnet
+ * transactions so they fail if the outcome differs from the wallet's preview. It reads
+ * accounts and can only make a transaction fail; it cannot move funds.
+ */
+export const LIGHTHOUSE_PROGRAM_ID = new PublicKey('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95')
 /** Stake pool instructions a deposit transaction may carry: the permissionless refresh, then the deposit. */
 const ALLOWED_POOL_IXS = new Set<number>([
   Ix.UpdateValidatorListBalance,
@@ -74,7 +80,11 @@ export function inspectDeposit(
     const program = keys[ix.programIdIndex]
     const accounts = ix.accountKeyIndexes.map((i) => keys[i])
     const usesAuthority = ix.accountKeyIndexes.includes(authorityIndex)
-    if (program.equals(COMPUTE_BUDGET_PROGRAM_ID) || program.equals(ASSOCIATED_TOKEN_PROGRAM_ID)) {
+    if (
+      program.equals(COMPUTE_BUDGET_PROGRAM_ID) ||
+      program.equals(ASSOCIATED_TOKEN_PROGRAM_ID) ||
+      program.equals(LIGHTHOUSE_PROGRAM_ID)
+    ) {
       if (usesAuthority) reject('the deposit authority may only sign the deposit')
       continue
     }

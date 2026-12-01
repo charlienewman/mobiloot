@@ -9,7 +9,7 @@ import {
   VersionedTransaction,
 } from '@solana/web3.js'
 import { createAssociatedTokenAccountIdempotent, depositSolIx, type StakePoolState } from '@mobiloot/shared'
-import { createDepositGuard, DepositRejected, inspectDeposit } from '../src/deposits'
+import { createDepositGuard, DepositRejected, inspectDeposit, LIGHTHOUSE_PROGRAM_ID } from '../src/deposits'
 
 const programId = new PublicKey('SP12tWFxD9oJsVWNavTTBZvMbA6gkAmxtVgxdqvyvhY')
 const rand = () => Keypair.generate().publicKey
@@ -74,6 +74,26 @@ describe('inspectDeposit', () => {
     const owner = Keypair.generate()
     const transfer = SystemProgram.transfer({ fromPubkey: owner.publicKey, toPubkey: rand(), lamports: 1 })
     rejects(() => inspectDeposit(depositTx(owner, SOL, [transfer]), owner.publicKey, guardDeps), /unexpected program/)
+  })
+
+  test("accepts the Lighthouse assertion Phantom adds on mainnet", () => {
+    const owner = Keypair.generate()
+    const assertion = new TransactionInstruction({
+      programId: LIGHTHOUSE_PROGRAM_ID,
+      keys: [{ pubkey: owner.publicKey, isSigner: false, isWritable: false }],
+      data: Buffer.from([4, 0, 1, 2, 3]),
+    })
+    assert.equal(inspectDeposit(depositTx(owner, SOL, [assertion]), owner.publicKey, guardDeps).lamports, SOL)
+  })
+
+  test('rejects a Lighthouse instruction that touches the deposit authority', () => {
+    const owner = Keypair.generate()
+    const assertion = new TransactionInstruction({
+      programId: LIGHTHOUSE_PROGRAM_ID,
+      keys: [{ pubkey: authority.publicKey, isSigner: true, isWritable: false }],
+      data: Buffer.from([4]),
+    })
+    rejects(() => inspectDeposit(depositTx(owner, SOL, [assertion]), owner.publicKey, guardDeps), /only sign the deposit/)
   })
 
   test('rejects the authority signing anything else', () => {
