@@ -48,3 +48,5 @@ Mobiloot is now live on Solana mainnet as a pilot.
 • Stake real SOL for lootSOL and withdraw it any time, 1:1 with no fee.
 • Activate your plan on-chain and get a demo eSIM.
 • The pilot pool is capped at 25 SOL; the app shows how much room is left.
+• Fixed: stakes and withdrawals sent from Phantom now confirm reliably when you return to the app.
+• Demo eSIMs are clearly labelled and no longer show sample usage.
